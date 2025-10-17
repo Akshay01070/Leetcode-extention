@@ -42,9 +42,28 @@ const showFriendsAvatarOverlay = (problemSlug, friends) => {
       console.log("Detailed response data:", friendsData);
 
       const solvedUsernames = friendsData.map((data) => data.username);
+      
+      // Create a map of API data by username
+      const friendsApiData = {};
+      friendsData.forEach(data => {
+        friendsApiData[data.username] = {
+          submissionId: data.submission?.submissionId || data.submissionId,
+          status: data.submission?.status || data.status,
+          timestamp: data.submission?.timestamp || data.timestamp,
+          problem: data.submission?.problem || data.problem,
+          avatar: data.avatar,
+          ...data
+        };
+      });
+      
       const friendsWhoSolved = friends.filter((friend) =>
         solvedUsernames.includes(friend.username)
-      );
+      ).map(friend => {
+        return {
+          ...friend,
+          apiData: friendsApiData[friend.username]
+        };
+      });
 
       console.log(
         `${friendsWhoSolved.length} friends have solved problem ${problemSlug}`
@@ -113,12 +132,7 @@ const showFriendsAvatarOverlay = (problemSlug, friends) => {
         if (isDragging) {
           isDragging = false;
           overlayContainer.classList.add("dragged");
-
-          dragJustEnded = true;
-
-          setTimeout(() => {
-            dragJustEnded = false;
-          }, 100);
+          overlayContainer.dataset.lastDragTime = Date.now().toString();
         }
       });
       const applyStyles = () => {
@@ -235,14 +249,14 @@ const showFriendsAvatarOverlay = (problemSlug, friends) => {
       const displayedFriends = friendsWhoSolved.slice(0, 3);
 
       if (displayedFriends.length === 1) {
-        addAvatarToFormation(vFormation, displayedFriends[0], "center");
+        addAvatarToFormation(vFormation, displayedFriends[0], "center", overlayContainer);
       } else if (displayedFriends.length === 2) {
-        addAvatarToFormation(vFormation, displayedFriends[0], "top-left");
-        addAvatarToFormation(vFormation, displayedFriends[1], "top-right");
+        addAvatarToFormation(vFormation, displayedFriends[0], "top-left", overlayContainer);
+        addAvatarToFormation(vFormation, displayedFriends[1], "top-right", overlayContainer);
       } else if (displayedFriends.length === 3) {
-        addAvatarToFormation(vFormation, displayedFriends[0], "top-left");
-        addAvatarToFormation(vFormation, displayedFriends[1], "bottom-middle");
-        addAvatarToFormation(vFormation, displayedFriends[2], "top-right");
+        addAvatarToFormation(vFormation, displayedFriends[0], "top-left", overlayContainer);
+        addAvatarToFormation(vFormation, displayedFriends[1], "bottom-middle", overlayContainer);
+        addAvatarToFormation(vFormation, displayedFriends[2], "top-right", overlayContainer);
       }
 
       const heading = document.createElement("div");
@@ -340,12 +354,112 @@ const showFriendsAvatarOverlay = (problemSlug, friends) => {
 };
 
 /**
+ * Shows a simple context menu for accepted submissions
+ * @param {Event} e - Click event
+ * @param {Object} friend - Friend data
+ */
+const showContextMenu = (e, friend) => {
+  const isDarkMode = 
+    document.querySelector("html").classList.contains("dark") ||
+    document.documentElement.getAttribute("data-theme") === "dark" ||
+    document.body.classList.contains("dark-theme");
+
+  const menu = document.createElement('div');
+  menu.className = 'friend-context-menu';
+  menu.style.cssText = `
+    position: fixed !important;
+    background-color: ${isDarkMode ? '#2a2a2a' : '#ffffff'} !important;
+    border: 1px solid ${isDarkMode ? '#404040' : '#e0e0e0'} !important;
+    border-radius: 8px !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
+    z-index: 2147483649 !important;
+    padding: 8px 0 !important;
+    min-width: 180px !important;
+  `;
+
+  // Position menu near click
+  const rect = e.target.getBoundingClientRect();
+  menu.style.left = (rect.right + 10) + 'px';
+  menu.style.top = rect.top + 'px';
+
+  // Create menu items
+  const createMenuItem = (text, icon, onClick) => {
+    const item = document.createElement('div');
+    item.style.cssText = `
+      padding: 10px 16px !important;
+      cursor: pointer !important;
+      display: flex !important;
+      align-items: center !important;
+      gap: 8px !important;
+      color: ${isDarkMode ? '#ffffff' : '#333333'} !important;
+      font-size: 14px !important;
+      transition: background-color 0.2s ease !important;
+    `;
+    
+    item.innerHTML = `<span>${icon}</span><span>${text}</span>`;
+    
+    item.addEventListener('mouseenter', () => {
+      item.style.backgroundColor = isDarkMode ? '#404040' : '#f5f5f5';
+    });
+    
+    item.addEventListener('mouseleave', () => {
+      item.style.backgroundColor = 'transparent';
+    });
+    
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+      menu.remove();
+    });
+    
+    return item;
+  };
+
+  const viewSubmission = createMenuItem(
+    'View Submission', 
+    '📝', 
+    () => {
+      window.open(`https://leetcode.com/submissions/detail/${friend.apiData.submissionId}/`, "_blank");
+    }
+  );
+
+  const viewProfile = createMenuItem(
+    'View Profile', 
+    '👤', 
+    () => {
+      window.open(`https://leetcode.com/${friend.username}/`, "_blank");
+    }
+  );
+
+  menu.appendChild(viewSubmission);
+  menu.appendChild(viewProfile);
+  document.body.appendChild(menu);
+
+  const closeMenu = (e) => {
+    if (!menu.contains(e.target)) {
+      menu.remove();
+      document.removeEventListener('click', closeMenu);
+    }
+  };
+  
+  setTimeout(() => {
+    document.addEventListener('click', closeMenu);
+  }, 10);
+};
+
+/**
  * Add an avatar to the V formation with the specified position
  * @param {HTMLElement} container - The container element for the formation
  * @param {Object} friend - Friend object with avatar information
  * @param {string} position - Position in the formation ('top-left', 'bottom-middle', 'top-right', 'center')
  */
-const addAvatarToFormation = (container, friend, position) => {
+const addAvatarToFormation = (container, friend, position, overlayContainer) => {
+  // Determine dark mode within this function
+  const isDarkMode = 
+    document.querySelector("html").classList.contains("dark") ||
+    document.documentElement.getAttribute("data-theme") === "dark" ||
+    document.body.classList.contains("dark-theme");
+    
   const avatarWrapper = document.createElement("div");
   avatarWrapper.className = "friend-avatar-wrapper";
   avatarWrapper.style.position = "absolute";
@@ -382,8 +496,41 @@ const addAvatarToFormation = (container, friend, position) => {
   avatar.style.height = "42px";
   avatar.style.borderRadius = "50%";
   avatar.style.objectFit = "cover";
-  avatar.style.border = "1px solid rgba(255, 255, 255, 0.3)";
-  avatar.style.boxShadow = "none";
+  avatar.style.transition = "all 0.2s ease-in-out";
+  
+  // Green glow for accepted submissions
+  if (friend.apiData && friend.apiData.status?.toLowerCase() === 'accepted') {
+    avatar.style.border = "2px solid rgba(46, 187, 93, 0.8)";
+    avatar.style.boxShadow = "0 0 12px rgba(46, 187, 93, 0.5)";
+    avatar.title = `${friend.username} - Accepted solution (Click for options)`;
+  } else {
+    avatar.style.border = "1px solid rgba(255, 255, 255, 0.3)";
+    avatar.style.boxShadow = "none";
+    avatar.title = `${friend.username} - Click to view profile`;
+  }
+
+  // Add a green checkmark for accepted submissions
+  if (friend.apiData && friend.apiData.status?.toLowerCase() === 'accepted') {
+    const acceptedIndicator = document.createElement("div");
+    acceptedIndicator.innerHTML = "✓"; // Checkmark
+    acceptedIndicator.style.position = "absolute";
+    acceptedIndicator.style.bottom = "-2px";
+    acceptedIndicator.style.right = "-2px";
+    acceptedIndicator.style.width = "16px";
+    acceptedIndicator.style.height = "16px";
+    acceptedIndicator.style.backgroundColor = "#2ebb5d";
+    acceptedIndicator.style.borderRadius = "50%";
+    acceptedIndicator.style.display = "flex";
+    acceptedIndicator.style.alignItems = "center";
+    acceptedIndicator.style.justifyContent = "center";
+    acceptedIndicator.style.fontSize = "10px";
+    acceptedIndicator.style.color = "white";
+    acceptedIndicator.style.fontWeight = "bold";
+    acceptedIndicator.style.border = "1px solid white";
+    acceptedIndicator.style.boxShadow = "0 1px 3px rgba(0,0,0,0.3)";
+    acceptedIndicator.title = "Accepted solution";
+    avatarWrapper.appendChild(acceptedIndicator);
+  }
 
   const usernameTooltip = document.createElement("div");
   usernameTooltip.className = "friend-username-tooltip";
@@ -446,7 +593,15 @@ const addAvatarToFormation = (container, friend, position) => {
       ? `${baseTransform} scale(1.15)`
       : "scale(1.15)";
     avatarWrapper.style.zIndex = "10";
-    avatar.style.border = "1px solid rgba(255, 161, 22, 0.8)";
+    
+    // Enhanced hover effects for accepted submissions
+    if (friend.apiData && friend.apiData.status?.toLowerCase() === 'accepted') {
+      avatar.style.border = "3px solid rgba(46, 187, 93, 1)";
+      avatar.style.boxShadow = "0 0 18px rgba(46, 187, 93, 0.7)";
+    } else {
+      avatar.style.border = "2px solid rgba(255, 161, 22, 0.8)";
+      avatar.style.boxShadow = "0 0 8px rgba(255, 161, 22, 0.4)";
+    }
     usernameTooltip.style.opacity = "1";
   });
 
@@ -470,14 +625,36 @@ const addAvatarToFormation = (container, friend, position) => {
 
     avatarWrapper.style.transform = baseTransform || "";
     avatarWrapper.style.zIndex = "";
-    avatar.style.border = "1px solid rgba(255, 255, 255, 0.3)";
+    
+    // Reset to original styling based on submission status
+    if (friend.apiData && friend.apiData.status?.toLowerCase() === 'accepted') {
+      avatar.style.border = "2px solid rgba(46, 187, 93, 0.8)";
+      avatar.style.boxShadow = "0 0 12px rgba(46, 187, 93, 0.5)";
+    } else {
+      avatar.style.border = "1px solid rgba(255, 255, 255, 0.3)";
+      avatar.style.boxShadow = "none";
+    }
+    
     usernameTooltip.style.opacity = "0";
   });
 
   avatarWrapper.style.cursor = "pointer";
   avatarWrapper.addEventListener("click", (e) => {
     e.stopPropagation();
-    window.open(`https://leetcode.com/${friend.username}/`, "_blank");
+    
+    // Remove any existing context menu
+    const existingMenu = document.querySelector('.friend-context-menu');
+    if (existingMenu) {
+      existingMenu.remove();
+    }
+    
+    // If this is an accepted submission, show context menu
+    if (friend.apiData && friend.apiData.status?.toLowerCase() === 'accepted' && friend.apiData.submissionId) {
+      showContextMenu(e, friend);
+    } else {
+      // Just open profile for non-accepted or no submission data
+      window.open(`https://leetcode.com/${friend.username}/`, "_blank");
+    }
   });
 
   avatarWrapper.appendChild(avatar);
